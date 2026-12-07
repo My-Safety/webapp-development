@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mysafety_design_system/design_system/design_system.dart';
+import 'package:mysafety_web/core/model/profile/predefined_message/predefined_message_model.dart';
 import 'package:mysafety_web/route/route_name.dart';
 import 'package:mysafety_web/src/features/agora/presentation/provider/agora_provider.dart';
 import 'package:mysafety_web/src/features/chat/presentation/provider/chat_provider.dart';
@@ -20,6 +21,7 @@ class OneToOneChatScreen extends ConsumerStatefulWidget {
   final String? visitorName;
   final String? profileType;
   final String? visitorId;
+  final PredefinedMessageModel? initialMessage;
   const OneToOneChatScreen({
     super.key,
     this.roomId,
@@ -27,13 +29,15 @@ class OneToOneChatScreen extends ConsumerStatefulWidget {
     this.visitorName,
     this.profileType,
     this.visitorId,
+    this.initialMessage,
   });
 
   @override
   ConsumerState<OneToOneChatScreen> createState() => _OneToOneChatScreenState();
 }
 
-class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with WidgetsBindingObserver {
+class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
+    with WidgetsBindingObserver {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   int _previousMessageCount = 0;
@@ -42,11 +46,8 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _connectToChat();
-      _markMessagesAsSeen();
-      debugPrint('🔍 ProfileType: ${widget.profileType}');
-      debugPrint('🔍 IsVehicle: ${widget.profileType == 'vehicle'}');
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted) await _connectToChat();
     });
   }
 
@@ -79,15 +80,48 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
     }
   }
 
-  void _connectToChat() async {
+  Future<void> _connectToChat() async {
     final roomId = widget.roomId;
+    if (roomId == null || roomId.isEmpty) return;
 
-    if (roomId != null) {
-      debugPrint('🔵 Connecting to chat room: $roomId');
-      await ref.read(oneToOneChatControllerProvider.notifier).connect(roomId);
-    } else {
-      debugPrint('🔴 No room ID available');
+    final controller = ref.read(oneToOneChatControllerProvider.notifier);
+    final quickMessage = widget.initialMessage;
+    try {
+      await controller.connect(roomId);
+      if (!mounted) return;
+      _markMessagesAsSeen();
+    } catch (error) {
+      debugPrint('Chat connection failed: $error');
+      _keepQuickMessageDraft(quickMessage?.message);
+      return;
     }
+
+    final message = quickMessage?.message;
+    if (message == null || message.trim().isEmpty) return;
+    if (!await controller.sendText(message)) {
+      _keepQuickMessageDraft(message);
+      return;
+    }
+    if (!mounted) return;
+
+    final qrId = widget.qrId ?? ref.read(profileProvider).qrId;
+    final audioId = quickMessage?.audioId;
+    if (widget.profileType == 'vehicle' &&
+        qrId != null &&
+        audioId != null &&
+        audioId.isNotEmpty) {
+      await ref
+          .read(vehicleProvider.notifier)
+          .initiateAutoCall(qrId: qrId, audioCode: audioId);
+    }
+  }
+
+  void _keepQuickMessageDraft(String? message) {
+    if (!mounted || message == null) return;
+    if (_controller.text.isEmpty) _controller.text = message;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Quick message could not be sent.')),
+    );
   }
 
   Future<void> startCall(String qrId, String callType) async {
@@ -119,7 +153,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
     }
   }
 
-  void goToreportScreen(qrId) {
+  void goToreportScreen(String qrId) {
     context.push('${RouteName.reportAccedent}?qrId=$qrId');
   }
 
@@ -128,13 +162,10 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
     final messages = ref.watch(oneToOneChatControllerProvider);
     final controller = ref.read(oneToOneChatControllerProvider.notifier);
     final profile = ref.watch(profileProvider);
-    final selectedIndex = ref.watch(selectedMessageIndexProvider);
     final isRecording = ref.watch(isRecordingProvider);
     final recordingDuration = ref.watch(recordingDurationProvider);
     final qrId = widget.qrId ?? profile.qrId;
     final isVehicle = widget.profileType == 'vehicle';
-    final isLostFound = widget.profileType == 'lostfound';
-    final predefinedMessages = profile.predefinedMessages;
     final planAtActivation = profile.resolveQrResponse?.qr?.planAtActivation;
     final isPremium = planAtActivation == 'Premium';
 
@@ -142,9 +173,6 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
     debugPrint('💎 Is Premium: $isPremium');
     debugPrint('💎 Show media button: $isPremium');
     debugPrint('🚗 isVehicle: $isVehicle');
-    debugPrint('🔍 isLostFound: $isLostFound');
-    debugPrint('📋 predefinedMessages count: ${predefinedMessages.length}');
-    debugPrint('📋 predefinedMessages: $predefinedMessages');
 
     final visitorName =
         widget.visitorName ??
@@ -186,32 +214,6 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
                 controller: _scrollController,
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if ((isVehicle || isLostFound) && predefinedMessages.isNotEmpty)
-                    ...predefinedMessages.asMap().entries.map(
-                      (entry) => PredefinedMessageTile(
-                        title: entry.value.title ?? '',
-                        isSelected: selectedIndex == entry.key,
-                        onTap: () async {
-                          if (!mounted) return;
-                          await controller.sendText(
-                            entry.value.message ?? '',
-                            messageIndex: entry.key,
-                          );
-
-                          // Trigger auto call if audioId exists (only for vehicle)
-                          if (isVehicle && entry.value.audioId != null && qrId != null) {
-                            await ref
-                                .read(vehicleProvider.notifier)
-                                .initiateAutoCall(
-                                  qrId: qrId,
-                                  audioCode: entry.value.audioId!,
-                                );
-                          }
-
-                          _scrollToBottom();
-                        },
-                      ),
-                    ),
                   if (isVehicle)
                     PredefinedMessageTile(
                       title: 'Report',
@@ -219,14 +221,8 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
                       borderColor: Colors.red,
                       textColor: Colors.red,
                       isSelected: false,
-                      onTap: () async {
-                        if (qrId != null) {
-                          // await ref
-                          //     .read(vehicleProvider.notifier)
-                          //     .initiateAutoCall(qrId: qrId, audioCode: "");
-                        }
-                        // Handle report action
-                        goToreportScreen(qrId);
+                      onTap: () {
+                        if (qrId != null) goToreportScreen(qrId);
                       },
                     ),
                   ...messages.map(
@@ -239,7 +235,11 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
                       status: msg.status,
                       name: msg.senderDetails?.name ?? '',
                       messageType: msg.messageType,
-                      fileUrl: (msg.messageType == 'Image' || msg.messageType == 'Voice') ? msg.mediaUrl : null,
+                      fileUrl:
+                          (msg.messageType == 'Image' ||
+                              msg.messageType == 'Voice')
+                          ? msg.mediaUrl
+                          : null,
                       mediaDuration: msg.mediaDuration,
                       imgUrl: '',
                     ),
@@ -279,8 +279,9 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
                 final text = _controller.text.trim();
                 if (text.isEmpty) return;
                 _controller.clear();
-                await controller.sendText(text);
+                final sent = await controller.sendText(text);
                 if (!mounted) return;
+                if (!sent && _controller.text.isEmpty) _controller.text = text;
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted) _scrollToBottom();
                 });
@@ -292,12 +293,12 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen> with Wi
                 debugPrint('📎 Media tap - File: ${file.name}');
                 final mediaUrl = await controller.uploadFile(file);
                 debugPrint('📦 Upload result - URL: $mediaUrl');
-                
+
                 if (mediaUrl != null && mediaUrl.isNotEmpty) {
                   debugPrint('✅ Valid media URL, sending image...');
                   await controller.sendImage(mediaUrl);
                   debugPrint('✅ Send image completed');
-                  
+
                   if (!mounted) return;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) _scrollToBottom();

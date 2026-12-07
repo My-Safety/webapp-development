@@ -1,8 +1,6 @@
 // Copyright (c) 2025, Indo-Sakura Software Pvt Ltd. All rights reserved.
 // Created By Adwaith c, 09/12/2025
 
-
-
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -162,39 +160,20 @@ abstract class NetworkClient {
       "Request:  $appDomain$endPoint ${json.encode(body)} \n\nResponse: ${response.body}\n\ntoken:  ${AuthManager().token}",
     );
 
-    if (response.statusCode == NetworkStatus.status200.statusCode) {
-      if (json.decode(response.body)['data'] is! List &&
-          json.decode(response.body)['data'] != null) {
-        try {
-          AuthManager().setToken(
-            json.decode(response.body)['data']['token'] ?? AuthManager().token,
-          );
+    if (response.statusCode >= NetworkStatus.status200.statusCode &&
+        response.statusCode < 300) {
+      try {
+        final decodedBody = json.decode(response.body);
+        final data = decodedBody is Map<String, dynamic>
+            ? decodedBody['data']
+            : null;
+        final token = data is Map<String, dynamic> ? data['token'] : null;
 
-          // AuthManager().setRefreshToken(
-          //   json.decode(response.body)['data']['refreshToken'] ??
-          //       AuthManager().refreshToken,
-          // );
-        } catch (e) {
-          rethrow;
+        if (token is String && token.isNotEmpty) {
+          await AuthManager().setToken(token);
         }
-      }
-
-      return response;
-    } else if (response.statusCode == NetworkStatus.status201.statusCode) {
-      if (json.decode(response.body)['data'] is! List &&
-          json.decode(response.body)['data'] != null) {
-        try {
-          AuthManager().setToken(
-            json.decode(response.body)['data']['token'] ?? AuthManager().token,
-          );
-
-          // AuthManager().setRefreshToken(
-          //   json.decode(response.body)['data']['refreshToken'] ??
-          //       AuthManager().refreshToken,
-          // );
-        } catch (e) {
-          rethrow;
-        }
+      } catch (e) {
+        debugPrint('Unable to update token from successful response: $e');
       }
 
       return response;

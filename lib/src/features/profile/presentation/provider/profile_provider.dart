@@ -274,17 +274,17 @@ class ProfileNotifierProvider extends StateNotifier<ProfileState> {
         .read(profileRemoteRepoProvider)
         .getPredefinedMessages(qrId: qrId);
 
-    if (result.success == ActionStatus.success.code) {
-      state = state.copyWith(
-        isPredefinedMessagesLoading: false,
-        predefinedMessages: result.data,
-      );
-    } else {
-      state = state.copyWith(
-        isPredefinedMessagesLoading: false,
-        predefinedMessages: [],
-      );
-    }
+    final messages = result.success == ActionStatus.success.code
+        ? result.data
+        : null;
+    state = state.copyWith(
+      isPredefinedMessagesLoading: false,
+      predefinedMessages: switch (messages) {
+        List<PredefinedMessageModel> items => items,
+        PredefinedMessageModel item => [item],
+        _ => const [],
+      },
+    );
   }
 
   /// Logout - Clear all data

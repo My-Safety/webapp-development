@@ -1,14 +1,15 @@
+import 'dart:ui_web' show BrowserPlatformLocation;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mysafety_design_system/design_system/theme/_theme.dart';
-import 'package:mysafety_web/core/model/resolve_qr/resolve_qr_response_model.dart';
 import 'package:mysafety_web/src/features/profile/presentation/provider/profile_provider.dart';
 import 'package:mysafety_web/src/features/smartcard/presentation/widgets/profile_card.dart';
 import 'package:mysafety_web/src/features/smartcard/presentation/widgets/social_link_item.dart';
+import 'package:mysafety_web/src/features/smartcard/domain/services/social_link_launcher.dart';
 import 'package:mysafety_web/util/assets/assets.dart';
-import 'package:mysafety_web/util/location/location_manager.dart';
-import 'package:web/web.dart' as web;
 import 'package:share_plus/share_plus.dart';
 
 class SmartCardScreen extends ConsumerStatefulWidget {
@@ -20,11 +21,13 @@ class SmartCardScreen extends ConsumerStatefulWidget {
 }
 
 class _SmartCardScreenState extends ConsumerState<SmartCardScreen> {
+  static const _browserLocation = BrowserPlatformLocation();
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadSmartcardData();
+      if (mounted) _loadSmartcardData();
     });
   }
 
@@ -35,21 +38,12 @@ class _SmartCardScreenState extends ConsumerState<SmartCardScreen> {
     if (qrId.isNotEmpty) {
       provider.setQrId = qrId;
 
-      // Call API immediately without waiting for location
-      provider.resolveQr(qrId: qrId, location: null);
-
-      // Get location in background (optional)
-      LocationManager.getCurrentLocation().then((location) {
-        if (location != null) {
-          // Location can be used for analytics or future calls
-        }
-      });
+      await provider.resolveQr(qrId: qrId);
     }
   }
 
   String _getQrIdFromUrl() {
-    final uri = Uri.parse(web.window.location.href);
-    return uri.queryParameters['qrId'] ?? '';
+    return Uri.base.queryParameters['qrId'] ?? '';
   }
 
   @override
@@ -57,6 +51,9 @@ class _SmartCardScreenState extends ConsumerState<SmartCardScreen> {
     final profile = ref.watch(profileProvider);
     final isLoading = profile.isHandleDoorBellLoading;
     final smartcard = profile.resolveQrResponse?.smartcard;
+    final siteUrl = smartcard?.siteUrl?.trim() ?? '';
+    final businessName = smartcard?.businessName?.trim() ?? '';
+    final displayName = smartcard?.displayName?.trim() ?? '';
     final activeSocialLinks =
         smartcard?.activeSocialLinks
             ?.where((link) => link.isActive == true)
@@ -69,7 +66,6 @@ class _SmartCardScreenState extends ConsumerState<SmartCardScreen> {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [Color(0xFF151515), AppColors.primary],
-          stops: [0.39, 0],
         ),
       ),
       child: Scaffold(
@@ -77,14 +73,23 @@ class _SmartCardScreenState extends ConsumerState<SmartCardScreen> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
+          title: const Text('Business Details'),
+          centerTitle: true,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
-            onPressed: () => Navigator.of(context).pop(),
+            tooltip: 'Back',
+            icon: SvgPicture.asset(Assets.landingBack, width: 32, height: 32),
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                _browserLocation.go(-1);
+              }
+            },
           ),
           actions: [
             IconButton(
               icon: const Icon(Icons.share, color: Colors.white),
-              onPressed: () => _shareProfile(smartcard),
+              onPressed: smartcard == null ? null : _shareProfile,
             ),
           ],
         ),
@@ -92,25 +97,47 @@ class _SmartCardScreenState extends ConsumerState<SmartCardScreen> {
             ? const Center(
                 child: CircularProgressIndicator(color: Colors.white),
               )
+            : smartcard == null
+            ? const Center(child: Text('Smart Card details are unavailable.'))
             : SingleChildScrollView(
                 child: Center(
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 16),
-                      _buildLogo(),
-                      ProfileCard(
-                        displayName: smartcard?.displayName ?? 'User',
-                        bio: smartcard?.bio ?? '',
-                        avatarUrl:
-                            profile.resolveQrResponse?.qr?.ownerId?.avatarUrl
-                                ?.toString() ??
-                            '',
-                      ),
-                      const SizedBox(height: 40),
-                      if (activeSocialLinks.isNotEmpty)
-                        _buildSocialLinks(activeSocialLinks),
-                      const SizedBox(height: 40),
-                    ],
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 375),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 16),
+                        _buildLogo(),
+                        ProfileCard(
+                          displayName: businessName.isNotEmpty
+                              ? businessName
+                              : displayName.isNotEmpty
+                              ? displayName
+                              : 'Smart Card',
+                          bio: smartcard.bio ?? '',
+                          avatarUrl:
+                              profile.resolveQrResponse?.qr?.ownerId?.avatarUrl
+                                  ?.toString() ??
+                              '',
+                        ),
+                        if (siteUrl.isNotEmpty)
+                          TextButton(
+                            onPressed: () => SocialLinkLauncher.launch(
+                              context,
+                              'website',
+                              siteUrl,
+                            ),
+                            child: Text(
+                              smartcard.siteName?.trim().isNotEmpty == true
+                                  ? smartcard.siteName!
+                                  : 'Website',
+                            ),
+                          ),
+                        const SizedBox(height: 24),
+                        if (activeSocialLinks.isNotEmpty)
+                          _buildSocialLinks(activeSocialLinks),
+                        const SizedBox(height: 40),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -136,18 +163,11 @@ class _SmartCardScreenState extends ConsumerState<SmartCardScreen> {
     );
   }
 
-  void _shareProfile(Smartcard? smartcard) {
-    final url = smartcard?.siteUrl ?? '';
-
-    final shareText =
-        '''Hey
-Let's connect and grow together
-Check out my TapOnn profile
-
-$url
-
-Build your Networ(k)th with TapOnn''';
-
-    Share.share(shareText);
+  void _shareProfile() {
+    final qrId = widget.qrId ?? _getQrIdFromUrl();
+    final shareUrl = Uri.base
+        .resolve(_browserLocation.getBaseHref() ?? '/')
+        .replace(queryParameters: {'qrId': qrId});
+    SharePlus.instance.share(ShareParams(text: shareUrl.toString()));
   }
 }

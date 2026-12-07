@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mysafety_web/core/model/profile/predefined_message/predefined_message_model.dart';
 import 'package:mysafety_web/route/navigation_service.dart';
 import 'package:mysafety_web/route/route_name.dart';
 import 'package:mysafety_web/src/features/agora/presentation/screen/agora_audio_call_screen.dart';
@@ -60,11 +61,16 @@ final GoRouter routerConfig = GoRouter(
         final qrId = state.uri.queryParameters['qrId'];
         final visitorName = state.uri.queryParameters['visitorName'];
         final profileType = state.uri.queryParameters['profileType'];
+        final initialMessage = state.extra;
         return OneToOneChatScreen(
           roomId: roomId,
           qrId: qrId,
           visitorName: visitorName,
           profileType: profileType,
+          visitorId: state.uri.queryParameters['visitorId'],
+          initialMessage: initialMessage is PredefinedMessageModel
+              ? initialMessage
+              : null,
         );
       },
     ),

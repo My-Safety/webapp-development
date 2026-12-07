@@ -28,14 +28,16 @@ abstract class Assets {
   static const audioCall = 'assets/image/audio_call.png';
   static const videoCall = 'assets/image/video_call.png';
   static const chat = 'assets/image/chat.png';
+  static const landingLogo = 'assets/image/landing_logo.png';
+  static const landingBack = 'assets/icon/landing_back.svg';
+  static const smartcardWhatsApp = 'assets/icon/smartcard_whatsapp.png';
+  static const landingMessage = 'assets/icon/landing_message.svg';
+  static const landingCall = 'assets/icon/landing_call.svg';
+  static const landingVideo = 'assets/icon/landing_video.svg';
   static const String uploadIcon = 'assets/icon/document-upload.png';
 
-    static const fireService = 'assets/icon/fireservice.png';
+  static const fireService = 'assets/icon/fireservice.png';
   static const ambulance = 'assets/icon/ambulance.png';
   static const police = 'assets/icon/police.png';
   static const logoprimery = 'assets/image/logoprimery.png';
-
-
-
-
 }

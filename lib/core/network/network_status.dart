@@ -4,6 +4,7 @@
 enum NetworkStatus {
   status200(statusCode: 200, message: 'OK'),
   status201(statusCode: 201, message: 'Created'),
+  status202(statusCode: 202, message: 'Accepted'),
   status400(statusCode: 400, message: 'Bad Request '),
   status401(statusCode: 401, message: 'Unauthorized'),
   status403(

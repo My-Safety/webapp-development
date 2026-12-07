@@ -20,7 +20,6 @@ final oneToOneChatControllerProvider =
       List<ChatHistoryResponseModel>
     >((ref) => OneToOneChatController(ref));
 
-final selectedMessageIndexProvider = StateProvider<int?>((ref) => null);
 
 class OneToOneChatController
     extends StateNotifier<List<ChatHistoryResponseModel>> {
@@ -169,21 +168,18 @@ class OneToOneChatController
     });
   }
 
-  Future<void> sendText(String text, {int? messageIndex}) async {
-    if (messageIndex != null) {
-      ref.read(selectedMessageIndexProvider.notifier).state = messageIndex;
-    }
-
-    if (roomId == null) {
+  Future<bool> sendText(String text) async {
+    final targetRoomId = roomId;
+    if (targetRoomId == null) {
       debugPrint('🔴 Cannot send - roomId is null');
-      return;
+      return false;
     }
 
     final now = DateTime.now();
     if (_lastSendTime != null &&
         now.difference(_lastSendTime!).inMilliseconds < 500) {
       debugPrint('⚠️ Message send debounced');
-      return;
+      return false;
     }
 
     _lastSendTime = now;
@@ -192,20 +188,23 @@ class OneToOneChatController
     if (!WebSocketService.isConnected) {
       debugPrint('⚠️ Socket disconnected, attempting to reconnect...');
       try {
-        await connect(roomId!);
+        await connect(targetRoomId);
       } catch (e) {
         debugPrint('🔴 Reconnect failed: $e');
-        return;
+        return false;
       }
     }
 
+    if (roomId != targetRoomId || !WebSocketService.isConnected) return false;
+
     final success = await WebSocketService.sendMessage(
-      roomId: roomId!,
+      roomId: targetRoomId,
       messageType: 'Text',
       content: text,
     );
 
     debugPrint(success ? '✅ Message sent' : '🔴 Send failed');
+    return success;
   }
 
   Future<void> sendImage(String mediaUrl) async {
