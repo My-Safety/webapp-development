@@ -1,14 +1,12 @@
 // Copyright (c) 2025, Indo-Sakura Software Pvt Ltd. All rights reserved.
-// Created By Adwaith c, 16/12/2025
-
-
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:mysafety_design_system/design_system/design_system.dart';
+import 'package:mysafety_web/core/model/profile/languages/languages_response_model.dart';
 import 'package:mysafety_web/route/route_name.dart';
+import 'package:mysafety_web/src/common/widget/onboarding_layout.dart';
 import 'package:mysafety_web/src/common/widget/selectable_chip.dart';
 import 'package:mysafety_web/src/features/profile/presentation/provider/profile_provider.dart';
 import 'package:mysafety_web/util/extension/extension.dart';
@@ -22,134 +20,128 @@ class SelectLanguageScreen extends ConsumerStatefulWidget {
 }
 
 class _SelectLanguageScreenState extends ConsumerState<SelectLanguageScreen> {
-  late ProfileNotifierProvider provider;
-
-  Future<void> getLanguage() async {
-    await provider.getLanguages();
-  }
-
-
-
-  Future<void> nextOnTap() async {
-    gotoLoginScreen();
-  }
-
-  void gotoLoginScreen() {
-    context.go(RouteName.login);
-  }
-
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await getLanguage();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(profileProvider).languages.isEmpty) {
+        _loadLanguages();
+      }
     });
+  }
+
+  Future<void> _loadLanguages() async {
+    final notifier = ref.read(profileProvider.notifier);
+    await notifier.getLanguages();
+    if (!mounted || notifier.selectedLanguages != null) return;
+    final english = notifier.globalLanguages
+        .where((language) => language.code?.toLowerCase() == 'en')
+        .firstOrNull;
+    if (english != null) notifier.setSelectedLanguage = english;
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(profileProvider);
-    provider = ref.read(profileProvider.notifier);
-    return BaseLayout(
-      appBar: BrandAppBar(
-        title: context.loc.select_language,
-        centerTitle: false,
-      ),
-      child: Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                children: [
-                  BrandVSpace.gap26(),
+    final state = ref.watch(profileProvider);
+    final notifier = ref.read(profileProvider.notifier);
 
-                  if (provider.isLanguageListLoading)
-                    BrandLoaderWidget(width: 55)
-                  else if (provider.globalLanguages.isNotEmpty) ...[
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        BrandText.white(
-                          data: context.loc.international_language,
-                          fontWeight: FontWeight.w500,
-                          fontFamily: BrandFontFamily.inter,
-                        ),
-                        BrandVSpace.gap10(),
-                        Wrap(
-                          spacing: 16,
-                          runSpacing: 26,
-                          children: provider.globalLanguages
-                              .map(
-                                (e) => SelectableChip(
-                                  title: e.name,
-                                  isSelected:
-                                      provider.selectedLanguages?.id == e.id,
-                                  onTap: () {
-                                    provider.setSelectedLanguage = e;
-                                  },
-                                ),
-                              )
-                              .toList(),
-                        ),
-                        BrandVSpace.gap10(),
-                      ],
-                    ),
-                    BrandVSpace.gap40(),
-                  ],
-                  if (provider.localLanguages.isNotEmpty) ...[
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        BrandText.white(
-                          data: context.loc.regional_language,
-                          fontWeight: FontWeight.w500,
-                          fontFamily: BrandFontFamily.inter,
-                        ),
-                        BrandVSpace.gap10(),
-                        Wrap(
-                          spacing: 16,
-                          runSpacing: 26,
-                          children: provider.localLanguages
-                              .map(
-                                (e) => SelectableChip(
-                                  title: e.name,
-                                  isSelected:
-                                      provider.selectedLanguages?.id == e.id,
-                                  onTap: () {
-                                    provider.setSelectedLanguage = e;
-                                  },
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-              Column(
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: BrandIconButton.next(
-                      onTap: () {
-                        if (provider.selectedLanguages != null) {
-                          nextOnTap();
-                        }
-                      },
-                      isDisable: provider.selectedLanguages == null,
-                    ),
-                  ),
-                  BrandVSpace.gap60(),
-                ],
-              ),
-            ],
-          ),
-        ),
+    return OnboardingLayout(
+      title: context.loc.select_language,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(RouteName.fetchLocation);
+        }
+      },
+      footer: OnboardingButton(
+        label: 'Set Your Language',
+        onPressed:
+            state.selectedLanguages == null || state.isLanguageListLoading
+            ? null
+            : () => context.push(RouteName.login),
       ),
+      child: state.isLanguageListLoading
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: CircularProgressIndicator(color: AppColors.secondary),
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.globalLanguages.isNotEmpty)
+                  _LanguageSection(
+                    title: context.loc.international_language,
+                    languages: state.globalLanguages,
+                    selected: state.selectedLanguages,
+                    onSelect: (language) =>
+                        notifier.setSelectedLanguage = language,
+                  ),
+                if (state.globalLanguages.isNotEmpty &&
+                    state.localLanguages.isNotEmpty)
+                  const SizedBox(height: 36),
+                if (state.localLanguages.isNotEmpty)
+                  _LanguageSection(
+                    title: context.loc.regional_language,
+                    languages: state.localLanguages,
+                    selected: state.selectedLanguages,
+                    onSelect: (language) =>
+                        notifier.setSelectedLanguage = language,
+                  ),
+                if (state.globalLanguages.isEmpty &&
+                    state.localLanguages.isEmpty) ...[
+                  const Text(
+                    'Unable to load languages.',
+                    textAlign: TextAlign.center,
+                  ),
+                  TextButton(
+                    onPressed: _loadLanguages,
+                    child: const Text('Try again'),
+                  ),
+                ],
+                const SizedBox(height: 12),
+              ],
+            ),
     );
   }
+}
+
+class _LanguageSection extends StatelessWidget {
+  const _LanguageSection({
+    required this.title,
+    required this.languages,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final String title;
+  final List<LanguagesResponseModel> languages;
+  final LanguagesResponseModel? selected;
+  final ValueChanged<LanguagesResponseModel> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(title, style: OnboardingLayout.headingStyle),
+      const SizedBox(height: 20),
+      LayoutBuilder(
+        builder: (context, constraints) => Wrap(
+          spacing: 16,
+          runSpacing: 24,
+          children: [
+            for (final language in languages)
+              SelectableChip(
+                width: (constraints.maxWidth - 16) / 2,
+                title: language.name,
+                isSelected: language == selected,
+                onTap: () => onSelect(language),
+              ),
+          ],
+        ),
+      ),
+    ],
+  );
 }

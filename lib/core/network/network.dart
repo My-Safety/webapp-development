@@ -146,6 +146,7 @@ abstract class NetworkClient {
     required String endPoint,
     dynamic body,
     bool showError = true,
+    bool handleErrors = true,
   }) async {
     var response = await http.post(
       Uri.parse('$appDomain$endPoint'),
@@ -176,6 +177,8 @@ abstract class NetworkClient {
         debugPrint('Unable to update token from successful response: $e');
       }
 
+      return response;
+    } else if (!handleErrors) {
       return response;
     } else if (response.statusCode == NetworkStatus.status400.statusCode) {
       if (showError) {

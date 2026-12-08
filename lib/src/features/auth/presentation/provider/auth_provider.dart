@@ -71,23 +71,20 @@ class AuthNotifierProvider extends StateNotifier<AuthState> {
     required String lang,
     required String qrId,
   }) async {
+    if (state.isSendOtpLoading) return false;
     state = state.copyWith(isSendOtpLoading: true);
 
     debugPrint('🔵 Auth Provider - qrId from profile: $qrId');
 
-    var result = await ref
-        .read(authRemoteRepoProvider)
-        .sendOtp(phoneNo: phoneNo, name: name, lang: lang, qrId: qrId);
-
-    if (result.success == ActionStatus.success.code) {
-      state = state.copyWith(
-        isSendOtpLoading: false,
-        loginResponse: result.data,
-      );
-
+    try {
+      final result = await ref
+          .read(authRemoteRepoProvider)
+          .sendOtp(phoneNo: phoneNo, name: name, lang: lang, qrId: qrId);
+      if (result.success != ActionStatus.success.code) return false;
+      state = state.copyWith(loginResponse: result.data);
       return true;
-    } else {
-      return false;
+    } finally {
+      state = state.copyWith(isSendOtpLoading: false);
     }
   }
 

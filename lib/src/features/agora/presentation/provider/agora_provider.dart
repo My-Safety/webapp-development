@@ -40,7 +40,10 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
   Timer? _callDurationTimer;
   String _currentCallType = 'audio';
   bool _isDisposed = false;
+  bool _endingCall = false;
+  String? _activeCallId;
   bool get isCallInitiated => state.isCallInitiated;
+  String? get activeCallId => _activeCallId;
   AgoraStartCallResponseModel? get startCallData => state.startCallData;
   AgoraTokenResponseModel? get joinCallData => state.joinCallData;
 
@@ -53,10 +56,6 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
   List<int> get remoteUsers => state.remoteUsers;
 
   bool get _isWeb => kIsWeb;
-  void setCallInitiated(bool value) {
-    state = state.copyWith(isCallInitiated: value);
-  }
-
   Future<bool> requestPermissions() async {
     if (_isWeb) {
       return true;
@@ -76,38 +75,44 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
     required String callType,
     required String visitorId,
   }) async {
+    if (_endingCall || state.isLoading || state.isCallInitiated) return false;
     _currentCallType = callType.trim().toLowerCase();
-    state = state.copyWith(isLoading: true, isCallInitiated: true);
-    // Request permissions
-    if (!await requestPermissions()) {
-      state = state.copyWith(isLoading: false, isCallInitiated: false);
-      return false;
-    }
-    var response = await ref
-        .read(agoraRemoteRepoProvider)
-        .startCall(
-          request: AgoraStartCallRequestModel(callType: callType, qrId: qrId),
+    state = const AgoraState(isLoading: true, isCallInitiated: true);
+    try {
+      if (!await requestPermissions()) {
+        state = const AgoraState(
+          error: 'Allow microphone and camera access to call.',
         );
-    if (response.success == ActionStatus.success.code) {
-      state = state.copyWith(
-        startCallData: response.data,
-        isVideoEnabled: _isVideoCall,
-      );
-
-      await joinCall(
-        role: "visitor",
-        callId: state.startCallData!.callId,
+        return false;
+      }
+      final response = await ref
+          .read(agoraRemoteRepoProvider)
+          .startCall(
+            request: AgoraStartCallRequestModel(
+              callType: _currentCallType,
+              qrId: qrId,
+            ),
+          );
+      final call = response.data;
+      if (response.success != ActionStatus.success.code ||
+          call is! AgoraStartCallResponseModel ||
+          call.callId.trim().isEmpty) {
+        state = const AgoraState(
+          error: 'The call could not be started. Please try again.',
+        );
+        return false;
+      }
+      state = state.copyWith(startCallData: call, isVideoEnabled: _isVideoCall);
+      return await joinCall(
+        role: 'visitor',
+        callId: call.callId,
         visitorId: visitorId,
-        callType: callType,
+        callType: _currentCallType,
       );
-
-      return true;
-    } else {
-      _currentCallType = 'audio';
-      state = state.copyWith(
-        isLoading: false,
-        startCallData: null,
-        isCallInitiated: false,
+    } catch (error) {
+      debugPrint('Agora start failed: $error');
+      state = const AgoraState(
+        error: 'The call could not be started. Please try again.',
       );
       return false;
     }
@@ -128,12 +133,20 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
     required String visitorId,
     String? callType,
   }) async {
+    if (_endingCall) return false;
+    final isOutgoingCall = state.startCallData?.callId == callId;
+    _activeCallId = callId;
     try {
       _currentCallType =
           (callType ?? state.startCallData?.callType ?? _currentCallType)
               .trim()
               .toLowerCase();
-      state = state.copyWith(isLoading: true, isVideoEnabled: _isVideoCall);
+      state = state.copyWith(
+        isLoading: true,
+        isCallInitiated: true,
+        isVideoEnabled: _isVideoCall,
+        error: null,
+      );
 
       final response = await ref
           .read(agoraRemoteRepoProvider)
@@ -141,38 +154,50 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
             callId: callId,
             request: AgoraJoinCallRequestModel(
               role: role,
-              visitorId: visitorId,
+              visitorId: visitorId.isEmpty || visitorId == 'null'
+                  ? null
+                  : visitorId,
             ),
           );
 
-      if (response.success == ActionStatus.success.code) {
+      if (_activeCallId != callId || _endingCall) return false;
+      final credentials = response.data;
+      if (response.success == ActionStatus.success.code &&
+          credentials is AgoraTokenResponseModel) {
         state = state.copyWith(
-          isLoading: false,
-          joinCallData: response.data,
-          tokenData: response.data,
+          joinCallData: credentials,
+          tokenData: credentials,
         );
 
         await _initializeAgoraEngine();
 
+        if (_activeCallId != callId || _endingCall) return false;
         await _joinChannel();
+        if (_activeCallId != callId || _endingCall) return false;
 
         _startTokenRefreshTimer();
 
         _startCallDurationMonitor();
 
+        if (_activeCallId != callId || _endingCall) return false;
+        state = state.copyWith(isLoading: false);
         return true;
       }
 
-      state = state.copyWith(
-        isLoading: false,
-        joinCallData: null,
-        error: 'Failed to join call',
+      await endCall(
+        skipApiCall: !isOutgoingCall,
+        failure: 'The call could not be joined. Please try again.',
       );
       return false;
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: 'Failed to initialize call: $e',
+      debugPrint('Agora join failed: $e');
+      if (_activeCallId != callId || _endingCall) return false;
+      final error = e.toString().toLowerCase();
+      await endCall(
+        skipApiCall: !isOutgoingCall,
+        failure: error.contains('permission') || error.contains('notallowed')
+            ? 'Allow microphone or camera access in your browser and try again.'
+            : 'The call could not be connected. Check your connection and try again.',
       );
       return false;
     }
@@ -459,12 +484,6 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
       await _webClient!.join(appId, channel, token, uid.toJS).toDart;
       debugPrint('Joined channel, setting state...');
 
-      state = state.copyWith(
-        isCallActive: true,
-        isVideoEnabled: isVideoCall,
-      );
-      debugPrint('State updated: isVideoEnabled = ${state.isVideoEnabled}');
-
       // Publish audio track
       final audioJS = (_localAudioTrack as JSAny);
       await _webClient!.publish(audioJS).toDart;
@@ -476,6 +495,7 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
         await _webClient!.publish(videoJS).toDart;
         debugPrint('Video track published');
       }
+      state = state.copyWith(isCallActive: true, isVideoEnabled: isVideoCall);
     } catch (e) {
       // debugPrint('Web join error: $e');
       state = state.copyWith(error: 'Failed to join web call: $e');
@@ -516,7 +536,8 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
   void _startCallDurationMonitor() {
     if (state.startCallData?.endsAt == null) return;
 
-    final endsAt = DateTime.parse(state.startCallData!.endsAt);
+    final endsAt = DateTime.tryParse(state.startCallData!.endsAt);
+    if (endsAt == null) return;
     final now = DateTime.now();
     final remainingDuration = endsAt.difference(now);
 
@@ -644,7 +665,10 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
 
   bool get _isVideoCall => _currentCallType == 'video';
 
-  Future<void> endCall({bool skipApiCall = false}) async {
+  Future<void> endCall({bool skipApiCall = false, String? failure}) async {
+    if (_endingCall) return;
+    _endingCall = true;
+    final callId = _activeCallId ?? state.startCallData?.callId;
     try {
       _isDisposed = true;
       _tokenRefreshTimer?.cancel();
@@ -668,8 +692,7 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
         // Close tracks
         try {
           if (_localAudioTrack != null) {
-            final closePromise = _localAudioTrack!.close();
-            await closePromise.toDart;
+            _localAudioTrack!.close();
             _localAudioTrack = null;
             debugPrint(' Audio track closed');
           }
@@ -680,8 +703,7 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
 
         try {
           if (_localVideoTrack != null) {
-            final closePromise = _localVideoTrack!.close();
-            await closePromise.toDart;
+            _localVideoTrack!.close();
             _localVideoTrack = null;
             // debugPrint(' Video track closed');
           }
@@ -710,25 +732,23 @@ class AgoraNotifierProvider extends StateNotifier<AgoraState> {
       }
 
       // Call API to end call only if not skipped
-      if (!skipApiCall && state.startCallData != null) {
+      if (!skipApiCall && callId != null) {
         try {
-          await ref
-              .read(agoraRemoteRepoProvider)
-              .endCall(callId: state.startCallData!.callId);
+          await ref.read(agoraRemoteRepoProvider).endCall(callId: callId);
         } catch (e) {
           // debugPrint(' Error calling endCall API: $e');
         }
       } else if (skipApiCall) {
         // debugPrint('⏭Skipped end call API (remote user ended)');
       }
-
-      _currentCallType = 'audio';
-      state = const AgoraState();
     } catch (e) {
       // debugPrint(' Error ending call: $e');
+    } finally {
       _isDisposed = true;
+      _activeCallId = null;
+      _endingCall = false;
       _currentCallType = 'audio';
-      state = const AgoraState();
+      state = AgoraState(error: failure);
     }
   }
 

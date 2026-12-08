@@ -47,7 +47,10 @@ class CallListenerService {
     // Listen for call ended
     _callEndedSubscription = WebSocketService.callEndedStream.listen((data) {
       print('📞 Call Ended Event Received');
-      handleCallEnd();
+      if (data['callId'] != null &&
+          data['callId'] == _pendingCallData?['callId']) {
+        handleCallEnd();
+      }
     });
   }
 
@@ -67,10 +70,11 @@ class CallListenerService {
           callerName: callerName,
           callType: callType,
           onAccept: () async {
+            final visitorId = data['visitorId'] as String? ?? '';
             _callOverlayEntry?.remove();
             _callOverlayEntry = null;
             _pendingCallData = null;
-            _joinCall(callId, callType);
+            _joinCall(callId, callType, visitorId);
           },
           onDecline: () async {
             handleCallEnd();
@@ -90,14 +94,11 @@ class CallListenerService {
     print('✅ Call overlay removed');
   }
 
-  Future<void> _joinCall(String callId, String callType) async {
+  Future<void> _joinCall(String callId, String callType, String visitorId) async {
     print('✅ Accepting call: $callId');
 
     final context = NavigationService.navigatorKey.currentContext;
     if (context == null) return;
-
-    // Get visitorId from pending call data if available
-    final visitorId = _pendingCallData?['visitorId'] as String? ?? '';
 
     if (callType.toLowerCase() == 'video') {
       context.push(

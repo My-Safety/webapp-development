@@ -11,6 +11,7 @@ import 'package:mysafety_web/core/network/socket/web_socket.dart';
 import 'package:mysafety_web/route/route_name.dart';
 import 'package:mysafety_web/src/features/agora/presentation/provider/agora_provider.dart';
 import 'package:mysafety_web/src/features/agora/presentation/widgets/call_controls.dart';
+import 'package:mysafety_web/src/features/agora/presentation/widgets/call_connection_error.dart';
 import 'package:mysafety_web/src/features/agora/presentation/widgets/video_grid_view.dart';
 import 'dart:async';
 
@@ -46,59 +47,42 @@ class _AgoraCallScreenState extends ConsumerState<AgoraCallScreen> {
     debugPrint('AgoraCallScreen initState - Setting up listeners');
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final notifier = ref.read(agoraProvider.notifier);
-      
+
       if (widget.callId != null) {
         await notifier.joinCall(
-          role: 'visitor',
+          role: widget.role,
           callId: widget.callId!,
           visitorId: widget.visitorId,
           callType: widget.callType,
         );
       } else if (widget.bookingId != null && !notifier.isCallInitiated) {
-        final success = await notifier.startCall(
+        await notifier.startCall(
           visitorId: widget.visitorId,
           qrId: widget.bookingId!,
           callType: widget.callType,
         );
-        if (!success && mounted) {
-          _navigateBack();
-        }
       }
     });
 
     debugPrint('Setting up WebSocket call_ended listener');
-    _callEndedSub = WebSocketService.callEndedStream.listen((data) {
-      debugPrint('========================================');
-      debugPrint('CALL ENDED EVENT RECEIVED FROM WEBSOCKET');
-      debugPrint('Data: $data');
-      debugPrint('========================================');
-
-      if (!mounted) {
-        debugPrint('⚠️ Widget not mounted, skipping');
-        return;
-      }
-
+    _callEndedSub = WebSocketService.callEndedStream.listen((data) async {
+      if (!mounted) return;
       final notifier = ref.read(agoraProvider.notifier);
-      debugPrint(' Calling endCall(skipApiCall: true)...');
-
-      notifier
-          .endCall(skipApiCall: true)
-          .then((_) {
-            debugPrint(
-              ' endCall completed, waiting for state change to navigate',
-            );
-          })
-          .catchError((error) {
-            debugPrint('Error in endCall: $error');
-          });
+      final callId = notifier.activeCallId;
+      if (callId == null || data['callId'] != callId) return;
+      await notifier.endCall(skipApiCall: true);
+      _navigateBack();
     });
     debugPrint(' WebSocket listener setup complete');
   }
 
   void _navigateBack() {
     if (_hasNavigated || !mounted) {
-      debugPrint('⏭️ Navigation skipped - hasNavigated: $_hasNavigated, mounted: $mounted');
+      debugPrint(
+        '⏭️ Navigation skipped - hasNavigated: $_hasNavigated, mounted: $mounted',
+      );
       return;
     }
     _hasNavigated = true;
@@ -135,21 +119,10 @@ class _AgoraCallScreenState extends ConsumerState<AgoraCallScreen> {
       debugPrint('   Next isLoading: ${next.isLoading}');
       debugPrint('   Next error: ${next.error}');
 
-      if (next.error != null) {
-        debugPrint('⚠️ Error detected in state: ${next.error}');
-        if (next.error!.contains('Permission') ||
-            next.error!.contains('Invalid') ||
-            next.error!.contains('Failed')) {
-          debugPrint('🔙 Scheduling navigation due to error');
-          Future.delayed(const Duration(seconds: 2), () {
-            _navigateBack();
-          });
-        }
-      }
-
       if (previous?.isCallActive == true &&
           next.isCallActive == false &&
-          !next.isLoading) {
+          !next.isLoading &&
+          next.error == null) {
         debugPrint('📞 CALL ENDED - isCallActive changed from true to false');
         debugPrint('🔙 Triggering navigation back to select option screen');
         Future.microtask(() {
@@ -165,36 +138,8 @@ class _AgoraCallScreenState extends ConsumerState<AgoraCallScreen> {
       );
     }
 
-    if (agoraState.error != null) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline, color: Colors.red, size: 64),
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Text(
-                  agoraState.error!,
-                  style: const TextStyle(color: Colors.white, fontSize: 16),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: () => context.pop(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black,
-                ),
-                child: const Text('Go Back'),
-              ),
-            ],
-          ),
-        ),
-      );
+    if (agoraState.error case final message?) {
+      return CallConnectionError(message: message, onBack: _navigateBack);
     }
 
     return PopScope(

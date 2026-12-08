@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mysafety_web/core/network/socket/web_socket.dart';
 import 'package:mysafety_web/route/route_name.dart';
 import 'package:mysafety_web/src/features/agora/presentation/provider/agora_provider.dart';
+import 'package:mysafety_web/src/features/agora/presentation/widgets/call_connection_error.dart';
 
 class AgoraAudioCallScreen extends ConsumerStatefulWidget {
   final String? qrId;
@@ -36,32 +37,32 @@ class _AgoraAudioCallScreenState extends ConsumerState<AgoraAudioCallScreen> {
   void initState() {
     super.initState();
     // Only cleanup Agora resources — navigation is handled by ref.listen
-    _callEndedSub = WebSocketService.callEndedStream.listen((data) {
-      debugPrint('📞 Audio call ended event from WebSocket');
+    _callEndedSub = WebSocketService.callEndedStream.listen((data) async {
       if (!mounted) return;
       final notifier = ref.read(agoraProvider.notifier);
-      notifier.endCall(skipApiCall: true);
+      final callId = notifier.activeCallId;
+      if (callId == null || data['callId'] != callId) return;
+      await notifier.endCall(skipApiCall: true);
+      _navigateBack();
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final notifier = ref.read(agoraProvider.notifier);
 
       if (widget.callId != null) {
         await notifier.joinCall(
           role: 'visitor',
           callId: widget.callId!,
-          visitorId: widget.visitorId!,
+          visitorId: widget.visitorId ?? '',
           callType: 'audio',
         );
       } else if (widget.qrId != null && !notifier.isCallInitiated) {
-        final success = await notifier.startCall(
+        await notifier.startCall(
           qrId: widget.qrId!,
           callType: 'audio',
           visitorId: widget.visitorId ?? "",
         );
-        if (!success && mounted) {
-          _navigateBack();
-        }
       }
     });
   }
@@ -103,7 +104,8 @@ class _AgoraAudioCallScreenState extends ConsumerState<AgoraAudioCallScreen> {
     ref.listen(agoraProvider, (previous, next) {
       if (previous?.isCallActive == true &&
           next.isCallActive == false &&
-          !next.isLoading) {
+          !next.isLoading &&
+          next.error == null) {
         Future.microtask(() {
           _navigateBack();
         });
@@ -115,6 +117,10 @@ class _AgoraAudioCallScreenState extends ConsumerState<AgoraAudioCallScreen> {
         backgroundColor: Colors.black,
         body: Center(child: CircularProgressIndicator(color: Colors.white)),
       );
+    }
+
+    if (agoraState.error case final message?) {
+      return CallConnectionError(message: message, onBack: _navigateBack);
     }
 
     return Scaffold(
@@ -147,6 +153,7 @@ class _AgoraAudioCallScreenState extends ConsumerState<AgoraAudioCallScreen> {
                   color: Colors.red,
                   onTap: () async {
                     await notifier.endCall();
+                    _navigateBack();
                   },
                 ),
               ],

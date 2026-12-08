@@ -117,12 +117,12 @@ class ProfileRemoteRepo implements ProfileRepo {
 
   @override
   Future<BaseDynamicResponse<List<PredefinedMessageModel>>> getPredefinedMessages({
-    required String qrId,
+    required String moduleType,
   }) async {
     try {
       var response = await NetworkClient.post(
         endPoint: ProfileEndpoint.getPredefinedMessages,
-        body: {'qrId': qrId},
+        body: {'moduleType': moduleType},
       );
 
       if (response?.statusCode == NetworkStatus.status200.statusCode) {

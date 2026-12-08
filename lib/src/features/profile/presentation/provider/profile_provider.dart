@@ -267,12 +267,22 @@ class ProfileNotifierProvider extends StateNotifier<ProfileState> {
     state = state.copyWith(selectedLanguages: value);
   }
 
-  Future<void> getPredefinedMessages({required String qrId}) async {
+  Future<void> getPredefinedMessages() async {
+    final resolvedModuleType = state.resolveQrResponse?.qr?.moduleType?.trim();
+    final moduleType = resolvedModuleType?.isNotEmpty == true
+        ? resolvedModuleType
+        : switch (state.activeProfileType) {
+            'doorbell' => 'DoorBell',
+            'vehicle' => 'Vehicle',
+            'lostfound' => 'LostFound',
+            _ => null,
+          };
+    if (moduleType == null) return;
     state = state.copyWith(isPredefinedMessagesLoading: true);
 
     var result = await ref
         .read(profileRemoteRepoProvider)
-        .getPredefinedMessages(qrId: qrId);
+        .getPredefinedMessages(moduleType: moduleType);
 
     final messages = result.success == ActionStatus.success.code
         ? result.data

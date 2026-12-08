@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:mysafety_design_system/design_system/design_system.dart';
 import 'package:mysafety_web/core/model/profile/predefined_message/predefined_message_model.dart';
 import 'package:mysafety_web/route/route_name.dart';
-import 'package:mysafety_web/src/features/agora/presentation/provider/agora_provider.dart';
 import 'package:mysafety_web/src/features/chat/presentation/provider/chat_provider.dart';
 import 'package:mysafety_web/src/features/chat/presentation/provider/recording_provider.dart';
 import 'package:mysafety_web/src/features/chat/presentation/widget/chat_input_bar.dart';
@@ -124,33 +123,24 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
     );
   }
 
-  Future<void> startCall(String qrId, String callType) async {
-    final notifier = ref.read(agoraProvider.notifier);
-
-    if (qrId.isEmpty) {
-      debugPrint('⚠️ No QR ID available');
+  void _openCall(String? qrId, String route) {
+    if (qrId == null || qrId.isEmpty || qrId == 'null') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please scan the QR code again.')),
+      );
       return;
     }
-
-    notifier.setCallInitiated(true);
-    bool success = await notifier.startCall(
-      qrId: qrId,
-      callType: callType,
-      visitorId: widget.visitorId ?? '',
+    final visitorId = widget.visitorId ?? ref.read(profileProvider).visitorId;
+    context.push(
+      Uri(
+        path: route,
+        queryParameters: {
+          'qrId': qrId,
+          'roomId': ?widget.roomId,
+          'visitorId': ?visitorId,
+        },
+      ).toString(),
     );
-
-    if (success && mounted) {
-      final roomId = widget.roomId;
-      if (roomId != null) {
-        context.push(
-          '${RouteName.agoraAudioCall}?qrId=$qrId&roomId=$roomId&visitorId=${widget.visitorId ?? ''}',
-        );
-      } else {
-        context.push(
-          '${RouteName.agoraAudioCall}?qrId=$qrId&visitorId=${widget.visitorId ?? ''}',
-        );
-      }
-    }
   }
 
   void goToreportScreen(String qrId) {
@@ -195,19 +185,8 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
               avatarUrl: '',
               userName: visitorName,
               status: controller.isOtherTyping ? 'typing...' : 'online',
-              onAudioCall: () {
-                startCall(qrId!, "audio");
-              },
-              onVideoCall: () {
-                final roomId = widget.roomId;
-                if (roomId != null) {
-                  context.go(
-                    '${RouteName.agoraVideoCall}?qrId=$qrId&roomId=$roomId',
-                  );
-                } else {
-                  context.go('${RouteName.agoraVideoCall}?qrId=$qrId');
-                }
-              },
+              onAudioCall: () => _openCall(qrId, RouteName.agoraAudioCall),
+              onVideoCall: () => _openCall(qrId, RouteName.agoraVideoCall),
             ),
             Expanded(
               child: ListView(

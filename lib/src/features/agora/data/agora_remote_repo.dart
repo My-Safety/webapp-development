@@ -2,6 +2,7 @@
 // Created By Adwaith c, 16/12/2025
 
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mysafety_web/core/model/agora/request/agora_join_call_request_model.dart';
 import 'package:mysafety_web/core/model/agora/request/agora_start_call_request_model.dart';
@@ -23,9 +24,11 @@ class AgoraRemoteRepo implements AgoraRepo {
       var response = await NetworkClient.post(
         endPoint: AgoraEndPoints.startCall,
         body: request.toJson(),
+        handleErrors: false,
       );
 
-      if (response?.statusCode == NetworkStatus.status200.statusCode) {
+      final status = response?.statusCode ?? 0;
+      if (status >= NetworkStatus.status200.statusCode && status < 300) {
         var body = json.decode(response!.body);
         var result = BaseDynamicResponse<AgoraStartCallResponseModel?>.fromJson(
           body,
@@ -40,7 +43,13 @@ class AgoraRemoteRepo implements AgoraRepo {
           success: result.success,
         );
       }
-    } catch (e) {
+      if (response != null) {
+        return BaseDynamicResponse.error(statusCode: status);
+      }
+    } on FormatException catch (error) {
+      debugPrint('Invalid Agora start response: ${error.message}');
+      return BaseDynamicResponse.error();
+    } catch (_) {
       return BaseDynamicResponse.error();
     }
     return BaseDynamicResponse.error();
@@ -55,9 +64,11 @@ class AgoraRemoteRepo implements AgoraRepo {
       var response = await NetworkClient.post(
         endPoint: AgoraEndPoints.joinCall(callId),
         body: request.toJson(),
+        handleErrors: false,
       );
 
-      if (response?.statusCode == NetworkStatus.status200.statusCode) {
+      final status = response?.statusCode ?? 0;
+      if (status >= NetworkStatus.status200.statusCode && status < 300) {
         var body = json.decode(response!.body);
         var result = BaseDynamicResponse<AgoraTokenResponseModel?>.fromJson(
           body,
@@ -71,7 +82,10 @@ class AgoraRemoteRepo implements AgoraRepo {
           success: result.success,
         );
       }
-    } catch (e) {
+      if (response != null) {
+        return BaseDynamicResponse.error(statusCode: status);
+      }
+    } catch (_) {
       return BaseDynamicResponse.error();
     }
     return BaseDynamicResponse.error();
@@ -86,6 +100,7 @@ class AgoraRemoteRepo implements AgoraRepo {
       var response = await NetworkClient.post(
         endPoint: AgoraEndPoints.generateToken(callId),
         body: request.toJson(),
+        handleErrors: false,
       );
 
       if (response?.statusCode == NetworkStatus.status200.statusCode) {
@@ -116,6 +131,7 @@ class AgoraRemoteRepo implements AgoraRepo {
       var response = await NetworkClient.post(
         endPoint: AgoraEndPoints.endCall(callId),
         body: {'role': 'visitor'},
+        handleErrors: false,
       );
 
       if (response?.statusCode == NetworkStatus.status200.statusCode) {

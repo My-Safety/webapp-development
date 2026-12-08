@@ -34,7 +34,6 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
   late ProfileNotifierProvider profileprovider;
   StreamSubscription? _callStartedSub;
   bool _hasInitialized = false;
-  String _selectedLocation = 'With me';
   String? _selectedQuickMessage;
   bool _quickMessagesLoaded = false;
   bool _openingChat = false;
@@ -43,25 +42,6 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
   String? get _roomId =>
       widget.roomId ?? profileprovider.qrScanResponse?.chatRoom?.id;
   String? get _qrId => widget.qrId ?? profileprovider.qrId;
-
-  void _selectLocation(String location) {
-    if (_openingChat) return;
-    setState(() => _selectedLocation = location);
-    final matchingMessage = _quickMessagesLoaded
-        ? profileprovider.predefinedMessages
-              .where(
-                (option) =>
-                    option.title?.trim().toLowerCase() ==
-                        location.toLowerCase() &&
-                    (option.message?.trim().isNotEmpty ?? false),
-              )
-              .firstOrNull
-        : null;
-    _goToChat(
-      matchingMessage ??
-          PredefinedMessageModel(title: location, message: location),
-    );
-  }
 
   @override
   void initState() {
@@ -91,7 +71,7 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
             'vehicle',
             'lostfound',
           }.contains(profileprovider.activeProfileType)) {
-        await profileprovider.getPredefinedMessages(qrId: qrId);
+        await profileprovider.getPredefinedMessages();
         if (mounted) setState(() => _quickMessagesLoaded = true);
       }
     }
@@ -193,9 +173,12 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
     profileprovider = ref.read(profileProvider.notifier);
     final state = ref.watch(profileProvider);
     final presentation = _LandingPresentation.fromState(state);
-    final quickMessages = presentation.options(
-      _quickMessagesLoaded ? state.predefinedMessages : const [],
-    );
+    final quickMessages = _quickMessagesLoaded
+        ? state.predefinedMessages.where((option) {
+            return (option.title?.trim().isNotEmpty ?? false) &&
+                (option.message?.trim().isNotEmpty ?? false);
+          }).toList()
+        : const <PredefinedMessageModel>[];
 
     return Scaffold(
       backgroundColor: _background,
@@ -236,9 +219,7 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
                               )
                             : _LandingContent(
                                 presentation: presentation,
-                                selectedLocation: _selectedLocation,
                                 selectedQuickMessage: _selectedQuickMessage,
-                                onLocationSelected: _selectLocation,
                                 onMessage: _goToChat,
                                 quickMessages: quickMessages,
                                 onQuickMessage: _selectQuickMessage,
@@ -323,9 +304,7 @@ class _LandingHeader extends StatelessWidget {
 class _LandingContent extends StatelessWidget {
   const _LandingContent({
     required this.presentation,
-    required this.selectedLocation,
     required this.selectedQuickMessage,
-    required this.onLocationSelected,
     required this.onMessage,
     required this.quickMessages,
     required this.onQuickMessage,
@@ -335,9 +314,7 @@ class _LandingContent extends StatelessWidget {
   });
 
   final _LandingPresentation presentation;
-  final String selectedLocation;
   final String? selectedQuickMessage;
-  final ValueChanged<String> onLocationSelected;
   final VoidCallback onMessage;
   final List<PredefinedMessageModel> quickMessages;
   final ValueChanged<PredefinedMessageModel> onQuickMessage;
@@ -348,6 +325,7 @@ class _LandingContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isVehicle = presentation.isVehicle;
+    final isLostFound = presentation.isLostFound;
     final hasSummary = presentation.choicePrompt != null;
     final messageButton = _ActionButton(
       label: 'Send a message',
@@ -375,26 +353,22 @@ class _LandingContent extends StatelessWidget {
                     const SizedBox(height: 8),
                     _Hero(presentation: presentation),
                   ],
-                  if (presentation.showLocationOptions) ...[
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Where is it now?',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        height: 18 / 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    _LocationChoices(
-                      selected: selectedLocation,
-                      onSelected: onLocationSelected,
-                    ),
-                  ],
                   if (quickMessages.isNotEmpty) ...[
-                    SizedBox(height: hasSummary ? (isVehicle ? 20 : 28) : 20),
-                    if (presentation.choicePrompt case final prompt?) ...[
+                    if (isLostFound) ...[
+                      const SizedBox(height: 24),
+                      const Text(
+                        'Where is it now?',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          height: 18 / 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ] else if (presentation.choicePrompt
+                        case final prompt?) ...[
+                      SizedBox(height: isVehicle ? 20 : 28),
                       Text(
                         prompt,
                         style: TextStyle(
@@ -420,13 +394,14 @@ class _LandingContent extends StatelessWidget {
                       const SizedBox(height: 16),
                     ],
                     _OptionGrid(
+                      gap: isLostFound ? 10 : 12,
                       children: [
                         for (final option in quickMessages)
                           _ChoiceButton(
                             label: option.title!,
+                            pill: isLostFound,
                             selected:
                                 !isVehicle &&
-                                hasSummary &&
                                 option.title ==
                                     (selectedQuickMessage ??
                                         quickMessages.first.title),
@@ -628,38 +603,6 @@ class _Hero extends StatelessWidget {
       ),
     );
   }
-}
-
-class _LocationChoices extends StatelessWidget {
-  const _LocationChoices({required this.selected, required this.onSelected});
-
-  static const _choices = [
-    'With me',
-    'With security',
-    'At reception',
-    'Left where I found it',
-  ];
-
-  static bool matches(String? title) => _choices.any(
-    (choice) => choice.toLowerCase() == title?.trim().toLowerCase(),
-  );
-
-  final String selected;
-  final ValueChanged<String> onSelected;
-
-  @override
-  Widget build(BuildContext context) => _OptionGrid(
-    gap: 10,
-    children: [
-      for (final choice in _choices)
-        _ChoiceButton(
-          label: choice,
-          selected: choice == selected,
-          pill: true,
-          onTap: () => onSelected(choice),
-        ),
-    ],
-  );
 }
 
 class _OptionGrid extends StatelessWidget {
@@ -864,54 +807,18 @@ class _LandingPresentation {
     required this.heading,
     required this.description,
     required this.icon,
-    required this.showLocationOptions,
+    this.isLostFound = false,
     this.choicePrompt,
     this.isVehicle = false,
-    this.optionLabels = const {},
   });
 
   final String title;
   final String heading;
   final String description;
   final IconData icon;
-  final bool showLocationOptions;
+  final bool isLostFound;
   final String? choicePrompt;
   final bool isVehicle;
-  final Map<String, List<String>> optionLabels;
-
-  List<PredefinedMessageModel> options(List<PredefinedMessageModel> messages) {
-    final available = messages
-        .where((option) => option.message?.trim().isNotEmpty ?? false)
-        .toList();
-    final result = <PredefinedMessageModel>[];
-
-    // Keep the API's message and audio code for matching choices.
-    for (final entry in optionLabels.entries) {
-      final labels = [entry.key, ...entry.value].map(_normalize).toSet();
-      final index = available.indexWhere(
-        (option) => labels.contains(_normalize(option.title ?? '')),
-      );
-      result.add(
-        index < 0
-            ? PredefinedMessageModel(title: entry.key, message: entry.key)
-            : available.removeAt(index).copyWith(title: entry.key),
-      );
-    }
-
-    for (final option in available) {
-      final title = option.title?.trim();
-      if (showLocationOptions && _LocationChoices.matches(title)) continue;
-      result.add(
-        option.copyWith(
-          title: title?.isNotEmpty == true ? title : option.message,
-        ),
-      );
-    }
-    return result;
-  }
-
-  static String _normalize(String label) =>
-      label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
   factory _LandingPresentation.fromState(ProfileState state) {
     switch (state.activeProfileType) {
@@ -923,18 +830,7 @@ class _LandingPresentation {
           heading: home,
           description: 'You scanned this doorbell',
           icon: Icons.notifications_none_rounded,
-          showLocationOptions: false,
           choicePrompt: 'Who are you?',
-          optionLabels: const {
-            'Delivery': ['Delivery person', 'I am here for delivery'],
-            'Guest': ['Visitor'],
-            'Newspaper or milk': [
-              'Newspaper / Milk',
-              'Newspaper/Milk delivery',
-            ],
-            'Service visit': ['Service', 'Service provider'],
-            'Neighbour': ['Neighbor'],
-          },
         );
       case 'vehicle':
         final vehicle = state.resolveQrResponse?.vehicle;
@@ -958,24 +854,8 @@ class _LandingPresentation {
           heading: label.isEmpty ? 'Vehicle' : label,
           description: "You scanned this vehicle's decal",
           icon: Icons.directions_car_outlined,
-          showLocationOptions: false,
           choicePrompt: "What's the problem?",
           isVehicle: true,
-          optionLabels: const {
-            'Blocking my way': ['Improper parking', 'Blocking the way'],
-            'Window or door open': [
-              'Car windows open',
-              'Window open',
-              'Door open',
-            ],
-            'Lights left on': ['Lights left switched on', 'Lights on'],
-            'Flat tyre': ['Flat tire', 'Flat tires', 'Flat tyres'],
-            'Child or pet inside': ['Children or pets locked in vehicle'],
-            'Damage to vehicle': [
-              'Any kind of damage to the vehicle',
-              'Vehicle damage',
-            ],
-          },
         );
       case 'lostfound':
         final item = state.resolveQrResponse?.lostfound?.itemName ?? 'an item';
@@ -984,7 +864,7 @@ class _LandingPresentation {
           heading: 'Thanks for helping!',
           description: 'You found $item. The owner will be told right away.',
           icon: Icons.sell_outlined,
-          showLocationOptions: true,
+          isLostFound: true,
         );
       default:
         return const _LandingPresentation(
@@ -992,7 +872,6 @@ class _LandingPresentation {
           heading: 'Thanks for helping!',
           description: 'The owner will be told right away.',
           icon: Icons.qr_code_rounded,
-          showLocationOptions: false,
         );
     }
   }

@@ -23,6 +23,6 @@ abstract class ProfileRepo {
     required String longitude,
   });
   Future<BaseDynamicResponse<List<PredefinedMessageModel>>> getPredefinedMessages({
-    required String qrId,
+    required String moduleType,
   });
 }
