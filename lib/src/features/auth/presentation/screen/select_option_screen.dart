@@ -35,12 +35,14 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
   StreamSubscription? _callStartedSub;
   bool _hasInitialized = false;
   String _selectedLocation = 'With me';
+  String? _selectedQuickMessage;
   bool _quickMessagesLoaded = false;
   bool _openingChat = false;
   Future<void>? _chatConnection;
 
   String? get _roomId =>
       widget.roomId ?? profileprovider.qrScanResponse?.chatRoom?.id;
+  String? get _qrId => widget.qrId ?? profileprovider.qrId;
 
   void _selectLocation(String location) {
     if (_openingChat) return;
@@ -118,39 +120,31 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
     });
   }
 
-  /// Navigate to audio call
-  void _goToAudioCall() {
-    final qrId = widget.qrId;
-    final roomId = widget.roomId;
-    final visitorId = widget.visitorId ?? profileprovider.visitorId;
-    if (roomId != null) {
-      context.push(
-        '${RouteName.agoraAudioCall}?qrId=$qrId&roomId=$roomId&visitorId=$visitorId',
+  void _openScanAction(String path, {bool isCall = false}) {
+    final qrId = _qrId;
+    if (qrId == null || qrId.isEmpty || qrId == 'null') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please scan the QR code again.')),
       );
-    } else {
-      context.push(
-        '${RouteName.agoraAudioCall}?qrId=$qrId&visitorId=$visitorId',
-      );
+      return;
     }
+    final route = Uri(
+      path: path,
+      queryParameters: {
+        'qrId': qrId,
+        if (isCall) ...{
+          'roomId': ?_roomId,
+          'visitorId': ?(widget.visitorId ?? profileprovider.visitorId),
+        },
+      },
+    );
+    context.push(route.toString());
   }
 
-  /// Navigate to video call
-  void _goToVideoCall() {
-    debugPrint('🎥 VIDEO CALL BUTTON CLICKED');
-    final qrId = widget.qrId;
-    final roomId = widget.roomId;
-    final visitorId = widget.visitorId ?? profileprovider.visitorId;
-    debugPrint('🎥 Navigating to: ${RouteName.agoraVideoCall}');
-    debugPrint('🎥 qrId: $qrId, roomId: $roomId, visitorId: $visitorId');
-    if (roomId != null) {
-      context.push(
-        '${RouteName.agoraVideoCall}?qrId=$qrId&roomId=$roomId&visitorId=$visitorId',
-      );
-    } else {
-      context.push(
-        '${RouteName.agoraVideoCall}?qrId=$qrId&visitorId=$visitorId',
-      );
-    }
+  void _selectQuickMessage(PredefinedMessageModel message) {
+    if (_openingChat) return;
+    setState(() => _selectedQuickMessage = message.title);
+    _goToChat(message);
   }
 
   Future<void> _goToChat([PredefinedMessageModel? quickMessage]) async {
@@ -199,23 +193,31 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
     profileprovider = ref.read(profileProvider.notifier);
     final state = ref.watch(profileProvider);
     final presentation = _LandingPresentation.fromState(state);
+    final quickMessages = presentation.options(
+      _quickMessagesLoaded ? state.predefinedMessages : const [],
+    );
 
     return Scaffold(
       backgroundColor: _background,
-      body: Stack(
-        children: [
-          const Positioned.fill(child: CustomPaint(painter: _DotPainter())),
-          SafeArea(
-            bottom: false,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 375),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 375),
+          child: Stack(
+            children: [
+              const Positioned.fill(child: CustomPaint(painter: _DotPainter())),
+              SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 19, 12, 0),
+                  padding: EdgeInsets.fromLTRB(
+                    presentation.isVehicle ? 14 : 13,
+                    presentation.isVehicle ? 10 : 19,
+                    presentation.isVehicle ? 11 : 12,
+                    0,
+                  ),
                   child: Column(
                     children: [
                       _LandingHeader(
                         title: presentation.title,
+                        inset: presentation.isVehicle ? 0 : 3,
                         onBack: () {
                           if (context.canPop()) {
                             context.pop();
@@ -232,53 +234,47 @@ class _SelectOptionScreenState extends ConsumerState<SelectOptionScreen> {
                                   color: _accent,
                                 ),
                               )
-                            : SingleChildScrollView(
-                                child: _LandingContent(
-                                  presentation: presentation,
-                                  selectedLocation: _selectedLocation,
-                                  onLocationSelected: _selectLocation,
-                                  onMessage: _goToChat,
-                                  quickMessages: _quickMessagesLoaded
-                                      ? state.predefinedMessages
-                                            .where(
-                                              (option) =>
-                                                  option.message
-                                                      ?.trim()
-                                                      .isNotEmpty ??
-                                                  false,
-                                            )
-                                            .where(
-                                              (option) =>
-                                                  !presentation
-                                                      .showLocationOptions ||
-                                                  !_LocationChoices.matches(
-                                                    option.title,
-                                                  ),
-                                            )
-                                            .toList()
-                                      : const [],
-                                  onQuickMessage: _goToChat,
-                                  onVoiceCall: _goToAudioCall,
-                                  onVideoCall: _goToVideoCall,
+                            : _LandingContent(
+                                presentation: presentation,
+                                selectedLocation: _selectedLocation,
+                                selectedQuickMessage: _selectedQuickMessage,
+                                onLocationSelected: _selectLocation,
+                                onMessage: _goToChat,
+                                quickMessages: quickMessages,
+                                onQuickMessage: _selectQuickMessage,
+                                onVoiceCall: () => _openScanAction(
+                                  RouteName.agoraAudioCall,
+                                  isCall: true,
                                 ),
+                                onVideoCall: () => _openScanAction(
+                                  RouteName.agoraVideoCall,
+                                  isCall: true,
+                                ),
+                                onReport: () =>
+                                    _openScanAction(RouteName.reportAccedent),
                               ),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
 class _LandingHeader extends StatelessWidget {
-  const _LandingHeader({required this.title, required this.onBack});
+  const _LandingHeader({
+    required this.title,
+    required this.inset,
+    required this.onBack,
+  });
 
   final String title;
+  final double inset;
   final VoidCallback onBack;
 
   @override
@@ -287,7 +283,7 @@ class _LandingHeader extends StatelessWidget {
       height: 41,
       child: Row(
         children: [
-          const SizedBox(width: 3),
+          SizedBox(width: inset),
           Semantics(
             button: true,
             label: 'Back',
@@ -328,139 +324,251 @@ class _LandingContent extends StatelessWidget {
   const _LandingContent({
     required this.presentation,
     required this.selectedLocation,
+    required this.selectedQuickMessage,
     required this.onLocationSelected,
     required this.onMessage,
     required this.quickMessages,
     required this.onQuickMessage,
     required this.onVoiceCall,
     required this.onVideoCall,
+    required this.onReport,
   });
 
   final _LandingPresentation presentation;
   final String selectedLocation;
+  final String? selectedQuickMessage;
   final ValueChanged<String> onLocationSelected;
   final VoidCallback onMessage;
   final List<PredefinedMessageModel> quickMessages;
   final ValueChanged<PredefinedMessageModel> onQuickMessage;
   final VoidCallback onVoiceCall;
   final VoidCallback onVideoCall;
+  final VoidCallback onReport;
 
   @override
   Widget build(BuildContext context) {
+    final isVehicle = presentation.isVehicle;
+    final hasSummary = presentation.choicePrompt != null;
+    final messageButton = _ActionButton(
+      label: 'Send a message',
+      asset: Assets.landingMessage,
+      primary: true,
+      onTap: onMessage,
+    );
+
     return DefaultTextStyle.merge(
       style: const TextStyle(
         package: BrandConstansts.packageName,
         fontFamily: BrandFontFamily.inter,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: LayoutBuilder(
+        builder: (context, viewport) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: viewport.maxHeight),
+            child: IntrinsicHeight(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (hasSummary)
+                    _ScanSummary(presentation: presentation)
+                  else ...[
+                    const SizedBox(height: 8),
+                    _Hero(presentation: presentation),
+                  ],
+                  if (presentation.showLocationOptions) ...[
+                    const SizedBox(height: 24),
+                    const Text(
+                      'Where is it now?',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        height: 18 / 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    _LocationChoices(
+                      selected: selectedLocation,
+                      onSelected: onLocationSelected,
+                    ),
+                  ],
+                  if (quickMessages.isNotEmpty) ...[
+                    SizedBox(height: hasSummary ? (isVehicle ? 20 : 28) : 20),
+                    if (presentation.choicePrompt case final prompt?) ...[
+                      Text(
+                        prompt,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          height: 22 / 16,
+                          fontWeight: isVehicle
+                              ? FontWeight.w600
+                              : FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isVehicle
+                            ? 'Tap one. The owner is alerted right away.'
+                            : 'Tap one. The owner is notified right away.',
+                        style: const TextStyle(
+                          color: Color(0xFF9BB0D4),
+                          fontSize: 14,
+                          height: 20 / 14,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    _OptionGrid(
+                      children: [
+                        for (final option in quickMessages)
+                          _ChoiceButton(
+                            label: option.title!,
+                            selected:
+                                !isVehicle &&
+                                hasSummary &&
+                                option.title ==
+                                    (selectedQuickMessage ??
+                                        quickMessages.first.title),
+                            onTap: () => onQuickMessage(option),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (isVehicle) ...[const SizedBox(height: 12), messageButton],
+                  const SizedBox(height: 16),
+                  const Spacer(),
+                  if (isVehicle)
+                    _ActionButton(
+                      label: 'Report Accident',
+                      icon: Icons.warning_amber_rounded,
+                      danger: true,
+                      onTap: onReport,
+                    )
+                  else
+                    messageButton,
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ActionButton(
+                          label: 'Voice Call',
+                          asset: Assets.landingCall,
+                          onTap: onVoiceCall,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _ActionButton(
+                          label: 'Video call',
+                          asset: Assets.landingVideo,
+                          iconSize: 20,
+                          onTap: onVideoCall,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _PrivacyNote(isVehicle: isVehicle),
+                  SizedBox(height: isVehicle ? 8 : 24),
+                  const Center(child: _LandingLogo()),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanSummary extends StatelessWidget {
+  const _ScanSummary({required this.presentation});
+
+  final _LandingPresentation presentation;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: BoxConstraints(minHeight: presentation.isVehicle ? 65 : 59),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: _SelectOptionScreenState._card,
+        border: Border.all(color: _SelectOptionScreenState._border),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
         children: [
-          const SizedBox(height: 8),
-          _Hero(presentation: presentation),
-          if (presentation.showLocationOptions) ...[
-            const SizedBox(height: 24),
-            const Text(
-              'Where is it now?',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                height: 18 / 13,
-                fontWeight: FontWeight.w700,
-              ),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: const Color(0xFF192C5B),
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(height: 24),
-            _LocationChoices(
-              selected: selectedLocation,
-              onSelected: onLocationSelected,
+            child: Icon(
+              presentation.icon,
+              color: _SelectOptionScreenState._accent,
+              size: 22,
             ),
-          ],
-          if (quickMessages.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            if (presentation.choicePrompt case final prompt?) ...[
-              Text(
-                prompt,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const Text(
-                'Tap an option to alert the owner.',
-                style: TextStyle(color: Color(0xFF9BB0D4), fontSize: 14),
-              ),
-              const SizedBox(height: 16),
-            ],
-            for (final option in quickMessages)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: _SelectOptionScreenState._card,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    side: const BorderSide(
-                      color: _SelectOptionScreenState._border,
-                    ),
-                  ),
-                  onPressed: () => onQuickMessage(option),
-                  child: Text(
-                    option.title?.trim().isNotEmpty == true
-                        ? option.title!
-                        : option.message!,
-                    textAlign: TextAlign.center,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  presentation.heading,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-            const SizedBox(height: 16),
-          ] else
-            SizedBox(height: presentation.showLocationOptions ? 108 : 24),
-          _ActionButton(
-            label: 'Send a message',
-            asset: Assets.landingMessage,
-            primary: true,
-            onTap: onMessage,
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _ActionButton(
-                  label: 'Voice Call',
-                  asset: Assets.landingCall,
-                  onTap: onVoiceCall,
+                const SizedBox(height: 4),
+                Text(
+                  presentation.description,
+                  style: TextStyle(
+                    color: const Color(0xFFB5BDD0),
+                    fontSize: presentation.isVehicle ? 12 : 14,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _ActionButton(
-                  label: 'Video call',
-                  asset: Assets.landingVideo,
-                  iconSize: 20,
-                  onTap: onVideoCall,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            "The owner's number stays private. On video, the owner's face is masked.",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Color(0xFF9BB0D4),
-              fontSize: 13,
-              height: 18 / 13,
-              fontWeight: FontWeight.w400,
+              ],
             ),
           ),
-          const SizedBox(height: 24),
-          const Center(child: _LandingLogo()),
         ],
       ),
+    );
+  }
+}
+
+class _PrivacyNote extends StatelessWidget {
+  const _PrivacyNote({required this.isVehicle});
+
+  final bool isVehicle;
+
+  @override
+  Widget build(BuildContext context) {
+    const color = Color(0xFF9BB0D4);
+    const style = TextStyle(color: color, fontSize: 13, height: 18 / 13);
+    if (!isVehicle) {
+      return const Text(
+        "The owner's number stays private. On video, the owner's face is masked.",
+        textAlign: TextAlign.center,
+        style: style,
+      );
+    }
+    return const Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.shield_outlined, color: color, size: 14),
+        SizedBox(width: 6),
+        Flexible(
+          child: Text('Your number is never shown to the owner.', style: style),
+        ),
+      ],
     );
   }
 }
@@ -540,50 +648,109 @@ class _LocationChoices extends StatelessWidget {
   final ValueChanged<String> onSelected;
 
   @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) => Wrap(
-        spacing: 10,
-        runSpacing: 14,
-        children: _choices.map((choice) {
-          final isSelected = choice == selected;
-          return SizedBox(
-            width: (constraints.maxWidth - 10) / 2,
-            height: 48,
-            child: Material(
-              color: isSelected
-                  ? _SelectOptionScreenState._accent
-                  : _SelectOptionScreenState._card,
-              shape: StadiumBorder(
-                side: BorderSide(
-                  color: isSelected
-                      ? _SelectOptionScreenState._accent
-                      : _SelectOptionScreenState._border,
-                ),
+  Widget build(BuildContext context) => _OptionGrid(
+    gap: 10,
+    children: [
+      for (final choice in _choices)
+        _ChoiceButton(
+          label: choice,
+          selected: choice == selected,
+          pill: true,
+          onTap: () => onSelected(choice),
+        ),
+    ],
+  );
+}
+
+class _OptionGrid extends StatelessWidget {
+  const _OptionGrid({required this.children, this.gap = 12});
+
+  final List<Widget> children;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var index = 0; index < children.length; index += 2) ...[
+        if (index > 0) const SizedBox(height: 14),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: children[index]),
+              SizedBox(width: gap),
+              Expanded(
+                child: index + 1 < children.length
+                    ? children[index + 1]
+                    : const SizedBox.shrink(),
               ),
-              child: InkWell(
-                onTap: () => onSelected(choice),
-                customBorder: const StadiumBorder(),
-                child: Center(
-                  child: Text(
-                    choice,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: isSelected
-                          ? const Color(0xFF081533)
-                          : Colors.white,
-                      fontSize: 14,
-                      height: 18 / 14,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w700,
-                    ),
-                  ),
-                ),
+            ],
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
+class _ChoiceButton extends StatelessWidget {
+  const _ChoiceButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.pill = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool pill;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(pill ? 99 : 12),
+      side: BorderSide(
+        color: selected
+            ? _SelectOptionScreenState._accent
+            : _SelectOptionScreenState._border,
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? (pill
+                  ? _SelectOptionScreenState._accent
+                  : const Color(0xFF292515))
+            : _SelectOptionScreenState._card,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: pill ? Alignment.center : Alignment.centerLeft,
+            padding: EdgeInsets.symmetric(
+              horizontal: pill ? 6 : 16,
+              vertical: 3,
+            ),
+            child: Text(
+              label,
+              textAlign: pill ? TextAlign.center : TextAlign.start,
+              style: TextStyle(
+                color: pill && selected
+                    ? const Color(0xFF081533)
+                    : Colors.white,
+                fontSize: pill ? 14 : 15,
+                height: 1.25,
+                fontWeight: pill && selected
+                    ? FontWeight.w600
+                    : FontWeight.w700,
               ),
             ),
-          );
-        }).toList(),
+          ),
+        ),
       ),
     );
   }
@@ -592,52 +759,69 @@ class _LocationChoices extends StatelessWidget {
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
     required this.label,
-    required this.asset,
+    this.asset,
+    this.icon,
     required this.onTap,
     this.primary = false,
     this.iconSize,
+    this.danger = false,
   });
 
   final String label;
-  final String asset;
+  final String? asset;
+  final IconData? icon;
   final VoidCallback onTap;
   final bool primary;
   final double? iconSize;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: primary ? 47 : 48,
+    final radius = BorderRadius.circular(primary ? 18 : (danger ? 14 : 12));
+    const dangerColor = Color(0xFFD8233C);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: primary ? 47 : 48),
       child: Material(
         color: primary
             ? _SelectOptionScreenState._accent
-            : _SelectOptionScreenState._card,
+            : (danger ? dangerColor : _SelectOptionScreenState._card),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(primary ? 18 : 12),
-          side: const BorderSide(color: _SelectOptionScreenState._border),
+          borderRadius: radius,
+          side: BorderSide(
+            color: danger ? dangerColor : _SelectOptionScreenState._border,
+          ),
         ),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(primary ? 18 : 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SvgPicture.asset(
-                asset,
-                width: iconSize ?? (primary ? 20 : 18),
-                height: iconSize ?? (primary ? 20 : 18),
-              ),
-              SizedBox(width: primary ? 5 : 7),
-              Text(
-                label,
-                style: TextStyle(
-                  color: primary ? Colors.black : Colors.white,
-                  fontSize: primary ? 16 : 15,
-                  height: 20 / (primary ? 16 : 15),
-                  fontWeight: primary ? FontWeight.w600 : FontWeight.w700,
+          borderRadius: radius,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (asset case final path?)
+                  SvgPicture.asset(
+                    path,
+                    width: iconSize ?? (primary ? 20 : 18),
+                    height: iconSize ?? (primary ? 20 : 18),
+                  )
+                else
+                  Icon(icon, color: Colors.white, size: 22),
+                SizedBox(width: primary ? 5 : (danger ? 12 : 7)),
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: primary ? Colors.black : Colors.white,
+                      fontSize: primary ? 16 : 15,
+                      height: 20 / (primary ? 16 : 15),
+                      fontWeight: primary ? FontWeight.w600 : FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -682,6 +866,8 @@ class _LandingPresentation {
     required this.icon,
     required this.showLocationOptions,
     this.choicePrompt,
+    this.isVehicle = false,
+    this.optionLabels = const {},
   });
 
   final String title;
@@ -690,6 +876,42 @@ class _LandingPresentation {
   final IconData icon;
   final bool showLocationOptions;
   final String? choicePrompt;
+  final bool isVehicle;
+  final Map<String, List<String>> optionLabels;
+
+  List<PredefinedMessageModel> options(List<PredefinedMessageModel> messages) {
+    final available = messages
+        .where((option) => option.message?.trim().isNotEmpty ?? false)
+        .toList();
+    final result = <PredefinedMessageModel>[];
+
+    // Keep the API's message and audio code for matching choices.
+    for (final entry in optionLabels.entries) {
+      final labels = [entry.key, ...entry.value].map(_normalize).toSet();
+      final index = available.indexWhere(
+        (option) => labels.contains(_normalize(option.title ?? '')),
+      );
+      result.add(
+        index < 0
+            ? PredefinedMessageModel(title: entry.key, message: entry.key)
+            : available.removeAt(index).copyWith(title: entry.key),
+      );
+    }
+
+    for (final option in available) {
+      final title = option.title?.trim();
+      if (showLocationOptions && _LocationChoices.matches(title)) continue;
+      result.add(
+        option.copyWith(
+          title: title?.isNotEmpty == true ? title : option.message,
+        ),
+      );
+    }
+    return result;
+  }
+
+  static String _normalize(String label) =>
+      label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
   factory _LandingPresentation.fromState(ProfileState state) {
     switch (state.activeProfileType) {
@@ -703,18 +925,57 @@ class _LandingPresentation {
           icon: Icons.notifications_none_rounded,
           showLocationOptions: false,
           choicePrompt: 'Who are you?',
+          optionLabels: const {
+            'Delivery': ['Delivery person', 'I am here for delivery'],
+            'Guest': ['Visitor'],
+            'Newspaper or milk': [
+              'Newspaper / Milk',
+              'Newspaper/Milk delivery',
+            ],
+            'Service visit': ['Service', 'Service provider'],
+            'Neighbour': ['Neighbor'],
+          },
         );
       case 'vehicle':
         final vehicle = state.resolveQrResponse?.vehicle;
-        final label =
-            vehicle?.vehicleNumber ?? vehicle?.vehicleType ?? 'a vehicle';
+        final details = [
+          vehicle?.color?.trim(),
+          vehicle?.vehicleType?.trim(),
+        ].whereType<String>().where((value) => value.isNotEmpty).join(' ');
+        final number = vehicle?.vehicleNumber?.trim().toUpperCase() ?? '';
+        final registration = RegExp(
+          r'^([A-Z]{2})\s*(\d{2}).*(\d{4})$',
+        ).firstMatch(number);
+        final plate = registration == null
+            ? number
+            : '${registration[1]} ${registration[2]} •• ${registration[3]}';
+        final label = [
+          details,
+          plate,
+        ].where((value) => value.isNotEmpty).join(' · ');
         return _LandingPresentation(
           title: 'Choose the problem',
-          heading: label,
+          heading: label.isEmpty ? 'Vehicle' : label,
           description: "You scanned this vehicle's decal",
           icon: Icons.directions_car_outlined,
           showLocationOptions: false,
           choicePrompt: "What's the problem?",
+          isVehicle: true,
+          optionLabels: const {
+            'Blocking my way': ['Improper parking', 'Blocking the way'],
+            'Window or door open': [
+              'Car windows open',
+              'Window open',
+              'Door open',
+            ],
+            'Lights left on': ['Lights left switched on', 'Lights on'],
+            'Flat tyre': ['Flat tire', 'Flat tires', 'Flat tyres'],
+            'Child or pet inside': ['Children or pets locked in vehicle'],
+            'Damage to vehicle': [
+              'Any kind of damage to the vehicle',
+              'Vehicle damage',
+            ],
+          },
         );
       case 'lostfound':
         final item = state.resolveQrResponse?.lostfound?.itemName ?? 'an item';
