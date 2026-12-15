@@ -1,0 +1,12 @@
+<svg width="220" height="220" viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="110" cy="110" r="110" fill="#2D5CF6"/>
+  <circle cx="95" cy="47" r="15" fill="white"/>
+  <path d="M72 82L95 63L143 45V89L111 103L143 126V177L72 128V82Z" fill="white"/>
+  <path d="M72 128L111 103L143 126L111 151L72 128Z" fill="url(#naukri-shade)"/>
+  <defs>
+    <linearGradient id="naukri-shade" x1="78" y1="111" x2="133" y2="145" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6F91FF"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+  </defs>
+</svg>
